@@ -14,17 +14,17 @@ on:
   workflow_dispatch:
     inputs:
       REPO_URL:
-        description: 'Source repository'
+        description: '[已预设·勿改] 含 WH3000 eMMC 板型 + reset 修复的仓库'
         required: true
-        default: 'https://github.com/Yuzhii0718/bl-mt798x-dhcpd'
+        default: 'https://github.com/kylstwang/huasifei-wh3000-dhcpd'
         type: string
       REPO_BRANCH:
-        description: 'Repository branch'
+        description: '[已预设·勿改] 分支 main'
         required: true
-        default: 'master'
+        default: 'main'
         type: string
       ATF_VERSION: 
-        description: 'ATF versions'
+        description: '[已预设·勿改] 版本 2025 (SP1 老 ATF 树无 Kconfig, 会失败)'
         required: true
         default: '2025'
         type: choice
@@ -33,7 +33,7 @@ on:
           - 'SP1'
           - 'SP2'
       ATF_OC:
-        description: 'Include mt7981/mt7986 OC profiles'
+        description: '[已预设·勿改] 不勾选 (OC 超频 profile)'
         required: false
         default: false
         type: boolean

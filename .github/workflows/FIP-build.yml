@@ -14,12 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       MODEL:
-        description: 'Model selection (board name, "all", or "all-mt7981/7986/7987/7988")'
+        description: '[已预设·勿改] 板型 huasifei_wh3000-emmc (WH3000 eMMC/DDR4)'
         required: true
-        default: 'all'
+        default: 'huasifei_wh3000-emmc'
         type: string
       FIP_VERSION: 
-        description: 'FIP version selection ("all" option is only for single model builds)'
+        description: '[已预设·勿改] 版本 2025 (SP1/SP2 的老 ATF 树无 Kconfig, 会失败)'
         required: true
         default: '2025'
         type: choice
@@ -49,9 +49,9 @@ on:
           - gl
           - mtk
       EXTRA_OPTION:
-        description: 'Extra option (single_layout=MULTI_LAYOUT off+FIXED_MTDPARTS on, multi_layout=both on, dis_fixed_mtdparts=both off)'
+        description: '[已预设·勿改] single_layout (与本机 GPT 分区布局一致)'
         required: false
-        default: 'multi_layout'
+        default: 'single_layout'
         type: choice
         options:
           - single_layout
@@ -78,14 +78,14 @@ on:
         default: 'true'
         type: boolean
       REPO_URL:
-        description: 'Source repository'
+        description: '[已预设·勿改] 含 WH3000 eMMC 板型 + reset 修复的仓库'
         required: true
-        default: 'https://github.com/Yuzhii0718/bl-mt798x-dhcpd'
+        default: 'https://github.com/kylstwang/huasifei-wh3000-dhcpd'
         type: string
       REPO_BRANCH:
-        description: 'Repository branch'
+        description: '[已预设·勿改] 分支 main (填 auto 会变成 master 导致克隆失败)'
         required: true
-        default: 'auto'
+        default: 'main'
         type: string
       ssh:
         description: 'SSH connection to Actions'
@@ -117,7 +117,7 @@ env:
   CONFIG_MODEL: ${{ github.event.inputs.MODEL }}
   CONFIG_VARIANT: ${{ github.event.inputs.VARIANT || 'default' }}
   CONFIG_FSTHEME: ${{ github.event.inputs.FSTHEME || 'bootstrap' }}
-  CONFIG_EXTRA_OPTION: ${{ github.event.inputs.EXTRA_OPTION || 'multi_layout' }}
+  CONFIG_EXTRA_OPTION: ${{ github.event.inputs.EXTRA_OPTION || 'single_layout' }}
   CONFIG_COPY_BL2: ${{ github.event.inputs.COPY_BL2 || 'true' }}
   CONFIG_SIMG: ${{ github.event.inputs.SIMG || 'false' }}
   CONFIG_COMPRESS_FIP: ${{ github.event.inputs.COMPRESS_FIP || 'false' }}
@@ -247,11 +247,11 @@ jobs:
         REPO_URL_IN="$REPO_URL"
         REPO_BRANCH_IN="$REPO_BRANCH_INPUT"
 
-        # Auto-detect branch logic: if REPO_BRANCH=auto, use master
+        # Auto-detect branch logic: if REPO_BRANCH=auto/empty, use main (this repo's default branch)
         if [ -n "$REPO_BRANCH_IN" ] && [ "$REPO_BRANCH_IN" != "auto" ]; then
           REPO_REF="$REPO_BRANCH_IN"
         else
-          REPO_REF="master"
+          REPO_REF="main"
         fi
 
         echo "Using source: $REPO_URL_IN (ref: $REPO_REF)"
