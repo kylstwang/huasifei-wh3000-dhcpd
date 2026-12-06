@@ -101,16 +101,28 @@
 	status = "okay";
 };
 
+/*
+ * WH3000 eMMC 板没有 MT7531/AN8855 switch, RTL8221B 直连 GMAC0(MDIO addr 1)。
+ * 原配置 mediatek,switch = "auto" 会强制 mtk_switch_init() 探测 switch,
+ * 探测失败 -> "unable to detect switch" -> 整个 eth probe 失败 -> "No ethernet found",
+ * 导致 U-Boot Web failsafe 有 httpd 但无网卡、网页打不开。
+ * 改为 phy-handle 走 mtk_phy_probe() 直接探测 RTL8221B (与 Linux 侧一致),
+ * 并在 defconfig 打开 CONFIG_PHY_REALTEK=y 编译 RTL8221B 驱动(uid 0x1cc849)。
+ */
 &eth {
 	status = "okay";
 	mediatek,gmac-id = <0>;
 	phy-mode = "2500base-x";
-	mediatek,switch = "auto";
-	reset-gpios = <&pio 39 GPIO_ACTIVE_LOW>;
+	phy-handle = <&phy1>;
 
-	fixed-link {
-		speed = <2500>;
-		full-duplex;
+	mdio {
+		phy1: ethernet-phy@1 {
+			compatible = "ethernet-phy-ieee802.3-c45";
+			reg = <1>;
+			reset-assert-us = <100000>;
+			reset-deassert-us = <100000>;
+			reset-gpios = <&pio 39 GPIO_ACTIVE_LOW>;
+		};
 	};
 };
 
