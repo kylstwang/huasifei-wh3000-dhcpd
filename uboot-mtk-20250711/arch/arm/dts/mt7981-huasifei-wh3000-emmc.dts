@@ -27,6 +27,25 @@
 		bootcmd = "mtkboardboot";
 		blink_led = "red:status";
 		system_led = "green:status";
+
+		/*
+		 * 修复 reset 键进 Web failsafe:
+		 * 本机 u-boot-env 分区(0x400000) CRC 损坏时, U-Boot 回退到几乎为空的
+		 * 编译默认环境, 按键检测配置全部丢失 -> 按 reset 进不去恢复界面。
+		 * CONFIG_ENV_IMPORT_FDT=y 会把 env_fdt_path(默认 /config/environment)
+		 * 节点的属性全部导入为环境变量, 这些属性编译进 DTB(在 FIP 内), 不依赖分区。
+		 *
+		 * glbtn_gpio: 直接用 GPIO1(pio1) 读 reset 电平(active_low), 绕过 button
+		 *             uclass 的 label 匹配问题; 按住 4 秒运行 httpd 进 failsafe。
+		 * glbtn_key:  置 none, 不重复检查 button label(避免 wps/mesh 干扰)。
+		 * button_cmd_0: 备用机制 - reset 按下立即执行 httpd(process_button_cmds)。
+		 */
+		environment {
+			glbtn_gpio = "pio 1";
+			glbtn_key = "none";
+			button_cmd_0_name = "reset";
+			button_cmd_0 = "httpd";
+		};
 	};
 
 	gpio-keys {

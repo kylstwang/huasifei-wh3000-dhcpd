@@ -25,6 +25,11 @@ bootmenu_4=Load BL31+U-Boot FIP via TFTP then write to eMMC.=run boot_tftp_write
 bootmenu_5=Load BL2 preloader via TFTP then write to eMMC.=run boot_tftp_write_bl2 ; run bootmenu_confirm_return
 bootmenu_6=Reboot.=reset
 bootmenu_7=Reset all settings to factory defaults.=run reset_factory ; reset
+# reset 键进 Web failsafe: 开机按住 reset 立即起 httpd(阻塞), 不依赖 boot_first/_firstboot
+glbtn_key=none
+glbtn_gpio=pio 1
+button_cmd_0_name=reset
+button_cmd_0=httpd
 boot_first=if button reset ; then led $bootled_rec on ; run boot_tftp_recovery ; setenv flag_recover 1 ; run boot_default ; fi ; bootmenu
 boot_default=if env exists flag_recover ; then else run bootcmd ; fi ; run boot_recovery ; setenv replacevol 1 ; run boot_tftp_forever
 boot_production=led $bootled_pwr on ; run emmc_read_production && bootm $loadaddr#$bootconf ; led $bootled_pwr off
@@ -48,3 +53,8 @@ emmc_write_bl2=mmc partconf 0 1 1 1 && mmc erase 0x0 0x400 && mmc write $fileadd
 # rax3000m 模板的 emmc_write_fip 会擦 0x2000-0x2800, 那在本机会毁掉 factory 校准分区, 已移除
 emmc_write_fip=mmc erase 0x3400 0x2000 && mmc write $fileaddr 0x3400 0x2000
 emmc_write_production=part start mmc 0 $part_default part_addr && part size mmc 0 $part_default part_size && run mmc_write_vol
+emmc_write_recovery=part start mmc 0 $part_recovery part_addr && part size mmc 0 $part_recovery part_size && run mmc_write_vol
+_init_env=setenv _init_env ; setenv _create_env ; saveenv ; saveenv
+_firstboot=setenv _firstboot ; run _switch_to_menu ; run _init_env ; run boot_first
+_switch_to_menu=setenv _switch_to_menu ; setenv bootdelay 3 ; setenv bootmenu_delay 3 ; setenv bootmenu_0 $bootmenu_0d ; setenv bootmenu_0d ; run _bootmenu_update_title
+_bootmenu_update_title=setenv _bootmenu_update_title ; setenv bootmenu_title "$bootmenu_title       $ver"
