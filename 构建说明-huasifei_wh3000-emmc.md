@@ -173,3 +173,21 @@ gmac0 `2500base-x` + `phy-handle=<&phy1>`，phy1=`ethernet-phy@1`(C45, reg=1, re
 - 判断一块 MT7981 板该走 switch 还是 phy-handle：进系统 `ls /sys/bus/mdio_bus/devices/` + 看 Linux DTS 有没有 `&switch` 节点。
   有 MT7531/AN8855 → 用 `mediatek,switch = "mt7531"/"an8855"` + fixed-link；只有 PHY → 用 phy-handle + `CONFIG_PHY_<厂商>`。
 - U-Boot 里 RTL8221B 必须开 `CONFIG_PHY_REALTEK=y`，否则 phy-handle 探测不到。
+
+### ✅ 验证结果（2026-12-06 通过）
+修复版 FIP `fip-..._md5-607aead9af05e710cafcea3748a1389d_20261206-134236.bin`（803036 字节）刷入 p3 后，
+断电 + 按住 reset + 上电 10 秒，串口确认：
+
+```
+Net:
+Warning: ethernet@15100000 (eth0) using random MAC address - xx:xx:...
+eth0: ethernet@15100000                    ← 网卡 OK（修复前是 No ethernet found）
+glbtn: checking reset → reset pressed 0~3 second(s)
+Telnet server started on port 23
+Web failsafe UI started / URL: http://192.168.1.1/
+dnsd: started, resolving 'failsafe.lan' -> 192.168.1.1
+BL31: v2.13.0(release):a57cc204            ← 确认跑的是修复版
+```
+
+浏览器访问 `http://192.168.1.1/` 成功进入 Web failsafe。问题解决。
+（注：正常系统网关已改 192.168.20.1；192.168.1.1 专用于恢复模式。）
