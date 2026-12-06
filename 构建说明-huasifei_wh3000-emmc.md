@@ -21,6 +21,31 @@
 4. PHY reset 极性按官方 Linux DTS 用 **ACTIVE_LOW**（RTL8221B 的 RESET_N 低有效）
 5. U-Boot 代码 `dual_boot.h` 的 eMMC 分区名 `kernel`/`rootfs` 与本机 GPT（p5 kernel / p6 rootfs）完全一致，无需额外适配
 6. 参考模板 `rax3000m-emmc` 的 `emmc_write_fip` 会擦除 0x2000 起的 1MB——**在本机那里是 factory 校准分区，绝不能擦**，defenv 已去掉该操作
+7. **以太网必须走 phy-handle，不能用 `mediatek,switch = "auto"`**（见第五节，2026-12-06 修复）
+
+### reset 键进 Web failsafe（DTS `/config/environment`）
+
+在 DTS 的 `config { environment { ... }; };` 节点固化以下属性（`CONFIG_ENV_IMPORT_FDT=y` 会把它们导入为环境变量，不依赖 u-boot-env 分区 CRC）：
+
+```dts
+config {
+    bootcmd = "mtkboardboot";
+    blink_led = "red:status";
+    system_led = "green:status";
+    environment {
+        glbtn_gpio = "pio 1";        /* reset=pio1, active_low */
+        glbtn_key = "none";
+        button_cmd_0_name = "reset";
+        button_cmd_0 = "httpd";
+    };
+};
+```
+
+**注意**：即使 reset 检测成功、串口打出 `Web failsafe UI started / URL: http://192.168.1.1/`，
+如果以太网没起来（见第五节），网页依然打不开。按键检测和 httpd 是两件事。
+
+另：OpenWrt **系统级 failsafe**（按 reset 进的那个，preinit 阶段）IP 是硬编码 **192.168.1.1**，
+不读 `/etc/config/network`。正常系统网关已改 192.168.20.1 以区分；访问 192.168.1.1 即代表某种恢复模式。
 
 ## 二、构建方法
 
@@ -28,16 +53,17 @@
 
 提交推送后，在仓库 Actions 页手动触发：
 
-1. **FIP Build** workflow：
+1. **FIP Build** workflow（参数已预设为默认值，直接 Run 即可，勿手改）：
    - `MODEL` = `huasifei_wh3000-emmc`
-   - `FIP_VERSION` = **SP1**（推荐；SP1 = TF-A 20240117，与救砖时成功初始化内存的 RAM BL2 同代码代次）
-   - `VARIANT` = default，`FSTHEME` = bootstrap，其余默认
-2. **BL2 Build** workflow：
-   - `ATF_VERSION` = **SP1**（同样先出 SP1；SP2 可后补）
+   - `FIP_VERSION` = **2025**（⚠️ 必须 2025！SP1/SP2 老 ATF 树（`atf-20240117`）没有 Kconfig，`olddefconfig` 会失败编不出）
+   - `REPO_URL` = `https://github.com/kylstwang/huasifei-wh3000-dhcpd`，`REPO_BRANCH` = `main`（填 auto 会变 master 克隆失败）
+   - `EXTRA_OPTION` = single_layout，`VARIANT` = default，`FSTHEME` = bootstrap，其余默认
+2. **BL2 Build** workflow（同样已预设，直接 Run）：
+   - `ATF_VERSION` = **2025**（BL2 用 `atf-20250711` 树）
    - `ATF_OC` = false（超频档，先不要）
 3. 下载 Release/Artifacts：
-   - `bl2-mt7981_huasifei_wh3000-emmc_SP1_*.img`（写入 boot0，含 EMMC_BOOT 头）
-   - `fip-mt7981_huasifei_wh3000-emmc_SP1-*.bin`（写入 fip 分区）
+   - `bl2-mt7981_huasifei_wh3000-emmc_2025_*.img`（写入 boot0，含 EMMC_BOOT 头）
+   - `fip-mt7981_huasifei_wh3000-emmc_2025-*.bin`（写入 fip 分区）
 
 ### 方法 B：本地 Linux/Mac（Docker）
 
@@ -53,7 +79,7 @@ BOARD=huasifei_wh3000-emmc VERSION=SP1 ./build.sh
 
 **新 BL2 没通过串口 RAM 引导测试前，绝对不要写 boot0/fip！**
 
-1. 电脑接 USB-TTL（COM3, 115200），路由器断电。
+1. 电脑接 USB-TTL（实际是 **COM5**，115200；COM 号以设备管理器/扫描为准），路由器断电。
 2. 从新 `bl2-*.img` 中提取代码体（EMMC_BOOT 头 2304 字节 + 2KB 引导区，BL2 代码体起始于文件偏移 **0xb00**）：
    ```python
    d=open('bl2-xxx.img','rb').read(); open('bl2-body.bin','wb').write(d[0xb00:])
@@ -86,3 +112,64 @@ BOARD=huasifei_wh3000-emmc VERSION=SP1 ./build.sh
 - 原厂备份：`D:\huasifei-wh3000\backup\old-router\`（boot0/fip/boot1 + 整片，全部校验通过）
 - UART 救砖包：`D:\WorkBuddy\2026-12-05-11-28-14\debrick\`（mtk_uartboot.exe、bl2-ram-ddr4.bin、原厂 FIP）
 - 任意一次变砖：UART 加载 `bl2-ram-ddr4.bin + factory-fip.bin`（约 7 分钟）→ SSH 写回原厂分区，8 分钟内可救。
+
+## 五、U-Boot Web failsafe 网页打不开 —— 以太网修复（2026-12-06）
+
+### 现象
+新 BL2/FIP 刷入后，按 reset + 上电，串口能看到按键检测成功（`glbtn: checking reset` → `Web failsafe UI started / URL: http://192.168.1.1/`），
+但浏览器打开 `http://192.168.1.1/` 打不开。U-Boot 阶段串口报：
+
+```
+Net:   Error: unable to detect switch
+No ethernet found.
+mdio_register: non unique device name 'ethernet@15100000'   (反复)
+```
+
+注意：机器 autoboot 后 Linux 侧以太网完全正常（`RTL8221B-VB-CG 2.5Gbps PHY` → `Link is Up`），
+且系统级 failsafe（reset 触发 preinit）也能进——所以问题**只在 U-Boot 的 eth 驱动**。
+
+### 根因（读源码定位，drivers/net/mtk_eth/mtk_eth.c）
+- `mtk_eth.c:1263`：`if (!priv->swname) return mtk_phy_probe(dev);` 否则 `return mtk_switch_init(priv);`
+- `mtk_eth.c:1442`：`priv->swname = dev_read_string(dev, "mediatek,switch");`
+- `mtk_eth.c:386-400`：走 switch 路径时若无任何 switch 的 detect 成功 → 打 `unable to detect switch` → 返回 `-ENODEV` → 整个 eth probe 失败 → `No ethernet found`。
+
+原 DTS 写了 `mediatek,switch = "auto"`，强制探测 MT7531/AN8855。
+但 WH3000 **eMMC 版 MDIO 总线上只有两个 PHY**：`mdio-bus:00`=内置 PHY(0x03a29461)、`mdio-bus:01`=RTL8221B(C45)，
+**根本没有 MT7531/AN8855 switch**（可在系统里 `ls /sys/bus/mdio_bus/devices/` 确认）。所以探测必失败。
+
+⚠️ 不要照抄 WH3000R **NAND** 版的 `switch = "mt7531"`——那是 NAND 板，硬件有 switch；eMMC 版没有。
+
+### 修复（commit a57cc204）
+DTS `uboot-mtk-20250711/arch/arm/dts/mt7981-huasifei-wh3000-emmc.dts` 的 `&eth`：
+- 删除 `mediatek,switch = "auto"` 和 `fixed-link`
+- 改为 `phy-handle = <&phy1>` + mdio 子节点（C45 PHY, reg=1, reset pio39 ACTIVE_LOW）
+
+```dts
+&eth {
+    status = "okay";
+    mediatek,gmac-id = <0>;
+    phy-mode = "2500base-x";
+    phy-handle = <&phy1>;
+    mdio {
+        phy1: ethernet-phy@1 {
+            compatible = "ethernet-phy-ieee802.3-c45";
+            reg = <1>;
+            reset-assert-us = <100000>;
+            reset-deassert-us = <100000>;
+            reset-gpios = <&pio 39 GPIO_ACTIVE_LOW>;
+        };
+    };
+};
+```
+
+defconfig `mt7981_huasifei_wh3000-emmc_defconfig`：
+- 增加 `CONFIG_PHY_REALTEK=y`（启用 RTL8221B 驱动 uid `0x1cc849`，`drivers/net/phy/realtek.c`；
+  其 `startup()` 强制 SPEED_2500 全双工，`config()` 用 MMD 写寄存器，与 2500base-x 匹配）
+
+硬件依据来自 Linux 侧 `lede-sparse/target/linux/mediatek/dts/mt7981b-huasifei-wh3000-emmc.dts`：
+gmac0 `2500base-x` + `phy-handle=<&phy1>`，phy1=`ethernet-phy@1`(C45, reg=1, reset pio39 ACTIVE_LOW)。
+
+### 复用要点
+- 判断一块 MT7981 板该走 switch 还是 phy-handle：进系统 `ls /sys/bus/mdio_bus/devices/` + 看 Linux DTS 有没有 `&switch` 节点。
+  有 MT7531/AN8855 → 用 `mediatek,switch = "mt7531"/"an8855"` + fixed-link；只有 PHY → 用 phy-handle + `CONFIG_PHY_<厂商>`。
+- U-Boot 里 RTL8221B 必须开 `CONFIG_PHY_REALTEK=y`，否则 phy-handle 探测不到。
